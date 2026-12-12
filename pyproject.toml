@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sythonlab-notifications"
+version = "0.1.0"
+description = "Sython Lab Notifications: emails (SMTP) and Telegram messages configured with environment variables, with attachments, HTML templates, per-message configuration and background sending."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "José Angel Alvarez Abraira", email = "sythonlab@gmail.com" }]
+keywords = ["email", "smtp", "telegram", "notifications", "bot"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Communications :: Email",
+    "Typing :: Typed",
+]
+dependencies = ["requests>=2.27"]
+
+[project.optional-dependencies]
+templates = ["jinja2>=3.0"]
+dotenv = ["python-dotenv>=1.0"]
+dev = ["pytest>=7", "jinja2>=3.0", "python-dotenv>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/sythonlab/SythonLab-Notifications"
+
+[tool.setuptools.packages.find]
+include = ["sythonlab_notifications*"]
+
+[tool.setuptools.package-data]
+sythonlab_notifications = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
