@@ -1,8 +1,26 @@
 """HTML email templates (Jinja2, optional: pip install "sythonlab-notifications[templates]")."""
 from pathlib import Path
-from typing import Any, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Mapping, Optional, Tuple, Union
 
 from .errors import EmailError
+
+# What renders an email by name: a function (name, context) -> (subject, html, text), or an object with that `render`.
+# html and text may be None (not both); text may also be left out of the tuple: (subject, html)
+RenderFunction = Callable[[str, Mapping[str, Any]], Union[Tuple[str, Optional[str]], Tuple[str, Optional[str], Optional[str]]]]
+
+
+def render_with(renderer: Any, name: str, context: Optional[Mapping[str, Any]]) -> Tuple[str, Optional[str], Optional[str]]:
+    """(subject, html, text) of the template `name` rendered by `renderer` (a function or an object with `render`)."""
+    function = getattr(renderer, 'render', renderer)
+    if not callable(function):
+        raise EmailError('renderer must be a function or an object with a render(name, context) method')
+    result = function(name, dict(context or {}))
+    if not isinstance(result, (tuple, list)) or len(result) not in (2, 3):
+        raise EmailError('A renderer must return (subject, html, text) or (subject, html)')
+    subject, html, text = (tuple(result) + (None,))[:3]
+    if not subject:
+        raise EmailError(f'The email template {name!r} gave no subject')
+    return ' '.join(str(subject).split()), html or None, text or None
 
 
 class TemplateRenderer:

@@ -14,7 +14,8 @@ from . import _background
 from .config import EmailConfig, resolve
 from .errors import EmailError
 from .message import EmailMessage, build, recipients
-from .templates import TemplateRenderer
+from .errors import ConfigurationError
+from .templates import TemplateRenderer, render_with
 
 logger = logging.getLogger('sythonlab_notifications')
 
@@ -105,10 +106,13 @@ class EmailClient:
     `config` accepts an EmailConfig (used as it is) or a dict (the default configuration with those values changed).
     """
 
-    def __init__(self, config: Optional[EmailConfig] = None, template_dir: Union[None, str, Path] = None):
+    def __init__(self, config: Optional[EmailConfig] = None, template_dir: Union[None, str, Path] = None,
+                 renderer: Any = None):
+        if template_dir is not None and renderer is not None:
+            raise ConfigurationError('Give template_dir (Jinja2 templates) or renderer (your own engine), not both')
         self._config = config
         self.template_dir = template_dir
-        self._renderer: Optional[TemplateRenderer] = None
+        self._renderer: Any = renderer
 
     @property
     def config(self) -> EmailConfig:
@@ -139,12 +143,16 @@ class EmailClient:
 
     def send_template(self, template: str, context: Optional[Mapping[str, Any]] = None, *, wait: bool = True,
                       config: ConfigOverride = None, **fields: Any) -> Union[SendResult, 'Future[SendResult]']:
-        """Sends the email rendered from a folder of templates (see TemplateRenderer). `fields` are those of send()."""
+        """
+        Sends the email rendered by the client's templates (a folder of Jinja2 ones, see TemplateRenderer, or its own
+        `renderer`). `fields` are those of send().
+        """
         if self._renderer is None:
             if self.template_dir is None:
-                raise EmailError('EmailClient(template_dir=...) is needed to send templates')
+                raise EmailError('EmailClient(template_dir=...) or EmailClient(renderer=...) is needed to send templates')
             self._renderer = TemplateRenderer(self.template_dir)
-        subject, html, text = self._renderer.render(template, context)
+        # Rendered here, in the caller's thread, so what the engine reads from it (e.g. the active language) applies
+        subject, html, text = render_with(self._renderer, template, context)
         return self.send(EmailMessage(subject=subject, html=html, text=text, **fields), wait=wait, config=config)
 
     def _dispatch(self, account: EmailConfig, mime, recipient_list: List[str], wait: bool):

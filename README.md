@@ -113,6 +113,30 @@ client.send_template("welcome", {"name": "Ana"}, to="ana@example.com", attachmen
 
 The HTML is autoescaped, and a variable the context lacks is an error (not an empty space in the email).
 
+### Your own template engine (Django, Mako...)
+
+`EmailClient(renderer=...)` takes any function `(name, context) -> (subject, html, text)` (the text may be left out, or
+`None`, and then it is made from the HTML) or any object with that `render` method. Then Jinja2 is not needed.
+
+```python
+# Django: the templates of a project that keeps subject.html / html_content.html / textplain.html per email
+from django.template.loader import render_to_string
+
+def django_renderer(name, context):
+    return (
+        render_to_string(f"emails/{name}/subject.html", context),
+        render_to_string(f"emails/{name}/html_content.html", context),
+        render_to_string(f"emails/{name}/textplain.html", context),
+    )
+
+client = EmailClient(renderer=django_renderer)
+client.send_template("new_user", {"user": user, "url": url}, to=user.email, wait=False)
+```
+
+The template is rendered at the call, in the caller's thread, even with `wait=False`: what the engine reads from it
+(the active language with `translation.override(...)`, the request...) applies, and a template error is raised there.
+`template_dir` and `renderer` are exclusive.
+
 ### Security notes
 
 - With `EMAIL_USE_TLS=1`, a server without STARTTLS does **not** get the email, unless `EMAIL_ALLOW_INSECURE_FALLBACK=1`.

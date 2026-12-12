@@ -2,7 +2,7 @@ import smtplib
 
 import pytest
 
-from sythonlab_notifications import EmailClient, EmailConfig, EmailError, EmailMessage, wait_for_pending
+from sythonlab_notifications import ConfigurationError, EmailClient, EmailConfig, EmailError, EmailMessage, wait_for_pending
 
 CONFIG = EmailConfig(host='smtp.main.test', port=587, username='user', password='pw', use_tls=True,
                      sender='main@example.com', retries=2, retry_delay=0)
@@ -165,3 +165,47 @@ def test_templates(tmp_path):
         client.send_template('welcome', {}, to='a@x.com')  # a missing variable is not an empty space
     with pytest.raises(EmailError, match='template_dir'):
         EmailClient(CONFIG).send_template('welcome', {}, to='a@x.com')
+
+
+def test_own_renderer_as_a_function_or_an_object():
+    calls = []
+
+    def render(name, context):
+        calls.append((name, context))
+        return f'Subject {context["n"]}', f'<p>{name} {context["n"]}</p>', 'plain'
+
+    EmailClient(CONFIG, renderer=render).send_template('welcome', {'n': 1}, to='a@x.com')
+    mime = FakeSMTP.instances[0].sent[0][0]
+    assert calls == [('welcome', {'n': 1})] and mime['Subject'] == 'Subject 1'
+    assert mime.get_body(('html',)).get_content().strip() == '<p>welcome 1</p>'
+    assert mime.get_body(('plain',)).get_content().strip() == 'plain'
+
+    class Engine:
+        def render(self, name, context):
+            return 'Only html', '<b>x</b>'      # the text is made from the HTML
+
+    EmailClient(CONFIG, renderer=Engine()).send_template('any', to='a@x.com')
+    assert FakeSMTP.instances[1].sent[0][0].get_body(('plain',)).get_content().strip() == 'x'
+
+
+def test_the_renderer_runs_in_the_callers_thread():
+    import threading
+    seen = []
+
+    def render(name, context):
+        seen.append(threading.current_thread())
+        return 's', None, 'text'
+
+    EmailClient(CONFIG, renderer=render).send_template('x', to='a@x.com', wait=False).result(timeout=5)
+    assert seen == [threading.current_thread()]
+
+
+def test_a_bad_renderer_is_an_error(tmp_path):
+    with pytest.raises(EmailError, match='return'):
+        EmailClient(CONFIG, renderer=lambda name, context: 'just a string').send_template('x', to='a@x.com')
+    with pytest.raises(EmailError, match='no subject'):
+        EmailClient(CONFIG, renderer=lambda name, context: ('', '<p>x</p>')).send_template('x', to='a@x.com')
+    with pytest.raises(EmailError, match='renderer must be'):
+        EmailClient(CONFIG, renderer=42).send_template('x', to='a@x.com')
+    with pytest.raises(ConfigurationError):
+        EmailClient(CONFIG, template_dir=tmp_path, renderer=lambda name, context: ('s', 'h'))
