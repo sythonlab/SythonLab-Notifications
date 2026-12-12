@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sythonlab-notifications"
-version = "0.3.0"
+version = "0.3.1"
 description = "Sython Lab Notifications: emails (SMTP) and Telegram messages configured with environment variables, with attachments, HTML templates, per-message configuration and background sending."
 readme = "README.md"
 requires-python = ">=3.9"

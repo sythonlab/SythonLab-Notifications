@@ -3,6 +3,8 @@ import mimetypes
 import os
 import re
 from dataclasses import dataclass, field
+from email.errors import HeaderParseError
+from email.header import decode_header, make_header
 from email.message import EmailMessage as MimeMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
 from html.parser import HTMLParser
@@ -163,6 +165,27 @@ def addresses(value: Addresses) -> List[str]:
     return found
 
 
+def formatted(value: Addresses) -> List[str]:
+    """
+    The addresses as they go in a header, keeping the name of each one ("José Álvarez" <jose@x.com>). A name that comes
+    already encoded (=?iso-8859-1?q?Jos=E9?=, as email.utils or a Header gives it) is decoded and encoded again, so the
+    header has it once and well formed. It checks them like addresses() does.
+    """
+    addresses(value)  # the same checks: line breaks, something that is not an address
+    values = [value] if isinstance(value, str) else list(value or [])
+    found = []
+    for name, address in getaddresses(values):
+        if not address:
+            continue
+        if name:
+            try:
+                name = str(make_header(decode_header(name)))
+            except (HeaderParseError, UnicodeError):
+                pass
+        found.append(formataddr((name, address)) if name else address)
+    return found
+
+
 def recipients(message: EmailMessage) -> List[str]:
     """Everybody the email goes to (to, cc and bcc, without repeats): the envelope of the SMTP conversation."""
     seen: List[str] = []
@@ -189,11 +212,11 @@ def build(message: EmailMessage, config: EmailConfig) -> MimeMessage:
     mime = MimeMessage()
     mime['Subject'] = ''.join(str(message.subject).splitlines())
     mime['From'] = formataddr((sender_name, from_address)) if sender_name else from_address
-    mime['To'] = ', '.join(to)
+    mime['To'] = ', '.join(formatted(message.to))
     if addresses(message.cc):
-        mime['Cc'] = ', '.join(addresses(message.cc))
+        mime['Cc'] = ', '.join(formatted(message.cc))
     if addresses(message.reply_to):
-        mime['Reply-To'] = ', '.join(addresses(message.reply_to))
+        mime['Reply-To'] = ', '.join(formatted(message.reply_to))
     mime['Date'] = formatdate(localtime=True)
     mime['Message-ID'] = make_msgid(domain=from_address.rpartition('@')[2] or None)
     for name, value in message.headers.items():

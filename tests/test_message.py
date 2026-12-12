@@ -89,3 +89,45 @@ def test_errors_for_a_wrong_email():
 def test_html_to_text_skips_scripts_and_lists_items():
     text = html_to_text('<style>p{}</style><ul><li>One</li><li>Two</li></ul><script>x()</script>Bye')
     assert 'x()' not in text and '- One' in text and '- Two' in text and text.endswith('Bye')
+
+
+def _header(message, name):
+    """The decoded value of a header, as a mail client shows it."""
+    from email.header import decode_header, make_header
+    return str(make_header(decode_header(build(message, CONFIG)[name])))
+
+
+def test_the_names_of_the_recipients_are_kept_in_the_headers():
+    message = EmailMessage(to='"Ana Pérez" <ana@x.com>, bob@x.com', cc=['Carla <carla@x.com>'], subject='s', text='t',
+                           reply_to='"José Álvarez" <jose@x.com>')
+    assert _header(message, 'To') == 'Ana Pérez <ana@x.com>, bob@x.com'
+    assert _header(message, 'Cc') == 'Carla <carla@x.com>'
+    assert _header(message, 'Reply-To') == 'José Álvarez <jose@x.com>'
+    # The envelope only has addresses
+    assert recipients(message) == ['ana@x.com', 'bob@x.com', 'carla@x.com']
+
+
+def test_a_name_that_comes_already_encoded_is_decoded_and_encoded_once():
+    # What email.utils / Header give for a name with an accent: shago's build_from does this
+    from email.header import Header
+    name = Header('José Álvarez', 'iso-8859-1').encode()
+    assert name.startswith('=?')
+    message = EmailMessage(to='a@x.com', subject='s', text='t', reply_to=f'"{name}" <jose@x.com>')
+    import re
+    wire = build(message, CONFIG).as_string()  # what the server receives
+    line = re.search(r'^Reply-To:.*?(?=^\S)', wire, re.DOTALL | re.MULTILINE).group(0)
+    assert line.count('=?') == 1 and 'iso-8859-1' not in line.lower()  # one encoded word, in UTF-8
+    assert _header(message, 'Reply-To') == 'José Álvarez <jose@x.com>'
+
+
+def test_a_name_with_special_characters_is_quoted():
+    message = EmailMessage(to='a@x.com', subject='s', text='t', reply_to='"Pérez, Ana (ventas)" <ana@x.com>')
+    assert _header(message, 'Reply-To') == '"Pérez, Ana (ventas)" <ana@x.com>'
+    assert addresses(message.reply_to) == ['ana@x.com']
+
+
+def test_a_name_cannot_inject_a_header():
+    with pytest.raises(EmailError):
+        build(EmailMessage(to='a@x.com', subject='s', text='t', reply_to='"Ana\r\nBcc: evil@x.com" <ana@x.com>'), CONFIG)
+    with pytest.raises(EmailError):
+        build(EmailMessage(to='"A\nB" <a@x.com>', subject='s', text='t'), CONFIG)
