@@ -233,7 +233,7 @@ future = bot.send_message("Hi", wait=False)                            # in the 
   *after* sending is not: the message may have arrived and would go out twice.
 - The bot token is never written to a log or an error message.
 
-## Notifier: email and Telegram in one call
+## Notifier: several channels in one call
 
 `Notifier.send()` sends by the channels you give and skips the ones you do not: `email=` and/or `telegram=`.
 
@@ -271,6 +271,45 @@ result.errors                 # {"telegram": TelegramError(...)} for the ones th
 In the background (`wait=False`) it returns a `PendingNotification` at once; `pending.email` / `pending.telegram` are
 the Futures and `pending.result(timeout=30)` waits for both and returns the same `NotificationResult` (raising
 `NotifierError` if one failed, unless `raise_on_error=False`).
+
+### Adding another channel (Slack, SMS...)
+
+A channel is a class with a `name` and a `deliver(spec, wait)` method; the Notifier does the rest (skipping the channels
+that were not asked for, one failure not stopping the others, results, `wait=False`, `asend`). Nothing of the package
+has to change:
+
+```python
+import requests
+from sythonlab_notifications import Channel, Notifier, _background
+
+
+class Slack(Channel):
+    name = "slack"                          # the keyword of send(slack=...)
+
+    def __init__(self, webhook_url):
+        self.webhook_url = webhook_url
+
+    def deliver(self, spec, wait):
+        text = spec if isinstance(spec, str) else spec["text"]
+
+        def run():
+            response = requests.post(self.webhook_url, json={"text": text}, timeout=15)
+            response.raise_for_status()
+            return response.status_code
+
+        return run() if wait else _background.submit("slack message", run)   # wait=False: a Future of the result
+
+
+notifier = Notifier(channels={"slack": Slack("https://hooks.slack.com/services/...")})
+notifier.send(slack="Deployed", telegram="<b>Deployed</b>")
+notifier.send(slack={"text": "Only here"}, email={"to": "ops@example.com", "subject": "Deployed", "text": "ok"})
+```
+
+`spec` is whatever the channel defines (a text, a dict...). `deliver` returns the result of the send when `wait` is
+true and a `Future` of it when it is false, and raises if the channel cannot send. The result is read by name:
+`result["slack"]` (and `result.email` / `result.telegram` for the two that come with the package). A channel can also
+be added later with `notifier.register(Slack(...))`. A channel reads its own configuration (the way
+`EmailConfig.from_env()` does), so it does not depend on the other ones.
 
 ## Development
 

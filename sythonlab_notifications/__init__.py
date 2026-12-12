@@ -4,6 +4,7 @@ from importlib import metadata
 
 from ._background import wait_for_pending
 from ._env import load_env
+from .channels import Channel
 from .config import EmailConfig, TelegramConfig
 from .errors import ConfigurationError, EmailError, NotificationError, TelegramError
 from .mail import EmailClient, SendResult, send_email
@@ -19,7 +20,7 @@ except metadata.PackageNotFoundError:  # running from a checkout that is not ins
     __version__ = '0.0.0'
 
 __all__ = [
-    'Attachment', 'ConfigurationError', 'EmailClient', 'EmailConfig', 'EmailError', 'EmailMessage', 'InlineImage',
+    'Attachment', 'Channel', 'ConfigurationError', 'EmailClient', 'EmailConfig', 'EmailError', 'EmailMessage', 'InlineImage',
     'NotificationError', 'NotificationResult', 'Notifier', 'NotifierError', 'PendingNotification', 'SendResult',
     'SentMessage', 'TelegramClient', 'TelegramConfig', 'TelegramError', 'escape_html', 'html_to_text', 'load_env',
     'send_email', 'send_telegram', 'wait_for_pending',

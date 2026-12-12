@@ -10,6 +10,7 @@ from typing import IO, Any, Dict, List, Mapping, Optional, Tuple, Union
 import requests
 
 from . import _background
+from .channels import Channel
 from .config import TelegramConfig, resolve
 from .errors import ConfigurationError, TelegramError
 
@@ -123,7 +124,7 @@ def _split(text: str, limit: int = MAX_MESSAGE_LENGTH, html: bool = False) -> Li
     return [piece for piece in pieces if piece]
 
 
-class TelegramClient:
+class TelegramClient(Channel):
     """
     Writes through the bot of the environment (TELEGRAM_*), or through another one / to another chat for a given message.
 
@@ -136,6 +137,8 @@ class TelegramClient:
 
     `config` accepts a TelegramConfig (used as it is) or a dict (the default configuration with those values changed).
     """
+
+    name = 'telegram'
 
     def __init__(self, config: Optional[TelegramConfig] = None):
         self._config = config
@@ -193,6 +196,18 @@ class TelegramClient:
         """Sends an image as a photo: a path, bytes (then give `filename`) or a file object."""
         return self._send_file('sendPhoto', 'photo', photo, filename, caption, chat_id, config, parse_mode,
                                disable_notification, wait)
+
+    def deliver(self, spec: Any, wait: bool) -> Any:
+        """The Notifier's way in: the text, or a dict of send_message() arguments ("text") or send_document / send_photo."""
+        if isinstance(spec, str):
+            return self.send_message(spec, wait=wait)
+        fields = dict(spec)
+        for kind, method in (('document', self.send_document), ('photo', self.send_photo)):
+            if kind in fields:
+                return method(fields.pop(kind), wait=wait, **fields)
+        if 'text' not in fields:
+            raise ConfigurationError('telegram= needs a text (or a document / photo)')
+        return self.send_message(fields.pop('text'), wait=wait, **fields)
 
     async def asend_message(self, text: str, **options: Any) -> Union[SentMessage, List[SentMessage]]:
         """`send_message()` for asyncio code (FastAPI...): it waits for it without blocking the event loop."""

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Union
 
 from . import _background
+from .channels import Channel
 from .config import EmailConfig, resolve
 from .errors import EmailError
 from .message import EmailMessage, build, recipients
@@ -94,7 +95,7 @@ def _deliver(config: EmailConfig, mime, recipient_list: List[str]) -> int:
         time.sleep(wait)
 
 
-class EmailClient:
+class EmailClient(Channel):
     """
     Sends emails through the account of the environment (EMAIL_*), or through another one for a given email.
 
@@ -105,6 +106,8 @@ class EmailClient:
 
     `config` accepts an EmailConfig (used as it is) or a dict (the default configuration with those values changed).
     """
+
+    name = 'email'
 
     def __init__(self, config: Optional[EmailConfig] = None, template_dir: Union[None, str, Path] = None,
                  renderer: Any = None):
@@ -154,6 +157,16 @@ class EmailClient:
         # Rendered here, in the caller's thread, so what the engine reads from it (e.g. the active language) applies
         subject, html, text = render_with(self._renderer, template, context)
         return self.send(EmailMessage(subject=subject, html=html, text=text, **fields), wait=wait, config=config)
+
+    def deliver(self, spec: Any, wait: bool) -> Any:
+        """The Notifier's way in: an EmailMessage, or a dict of send() arguments (or of send_template() with `template`)."""
+        if isinstance(spec, EmailMessage):
+            return self.send(spec, wait=wait)
+        fields = dict(spec)
+        template = fields.pop('template', None)
+        if template is not None:
+            return self.send_template(template, fields.pop('context', None), wait=wait, **fields)
+        return self.send(wait=wait, **fields)
 
     async def asend(self, message: Optional[EmailMessage] = None, *, config: ConfigOverride = None,
                     **fields: Any) -> SendResult:
