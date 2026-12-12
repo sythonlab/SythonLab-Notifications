@@ -1,4 +1,5 @@
 """Running a send in the background without losing its errors."""
+import asyncio
 import atexit
 import logging
 import threading
@@ -44,3 +45,8 @@ def wait_for_pending() -> None:
 
 
 atexit.register(wait_for_pending)
+
+
+async def run_in_thread(function, *args, **kwargs):
+    """Runs a blocking call in a worker thread and waits for it without blocking the event loop (asyncio)."""
+    return await asyncio.to_thread(function, *args, **kwargs)

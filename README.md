@@ -148,6 +148,38 @@ notifier.send(telegram="<b>New user</b>")
 is used. The email is rendered in the caller's thread, even with `wait=False`, so a template error is raised there.
 `DjangoRenderer` can also be used alone: `EmailClient(renderer=DjangoRenderer(folder="mails"))`.
 
+### FastAPI and asyncio
+
+Sending is blocking (SMTP, HTTP), so an `async def` endpoint must not call `send()` directly: it would stop the event
+loop while the server answers. Two ways, both tested with FastAPI:
+
+```python
+from fastapi import BackgroundTasks, FastAPI
+from sythonlab_notifications import EmailClient, Notifier
+
+app = FastAPI()
+notifier = Notifier(email=EmailClient(template_dir="templates"))      # pip install "sythonlab-notifications[templates]"
+
+
+@app.post("/signup")
+async def signup(name: str, email: str):
+    # 1. Await it: the answer waits for the email, the event loop keeps serving other requests
+    result = await notifier.asend(email={"template": "welcome", "to": email, "context": {"name": name}})
+    return {"sent": result.sent}
+
+
+@app.post("/signup-fast")
+async def signup_fast(name: str, email: str, tasks: BackgroundTasks):
+    # 2. Answer first, send afterwards (a plain function runs in FastAPI's thread pool)
+    tasks.add_task(notifier.send, email={"template": "welcome", "to": email, "context": {"name": name}})
+    return {"queued": True}
+```
+
+The awaitable versions run the blocking call in a worker thread: `Notifier.asend`, `EmailClient.asend` /
+`asend_template` and `TelegramClient.asend_message` / `asend_document` / `asend_photo`. They wait for the result and
+raise like the synchronous ones. In a plain `def` endpoint use `send()` as usual. The same applies to any asyncio
+code (aiohttp, Starlette, scripts with `asyncio.run`).
+
 ### Your own template engine (Mako, Jinja2 elsewhere...)
 
 `EmailClient(renderer=...)` takes any function `(name, context) -> (subject, html, text)` (the text may be left out, or

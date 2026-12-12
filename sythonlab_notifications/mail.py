@@ -155,6 +155,17 @@ class EmailClient:
         subject, html, text = render_with(self._renderer, template, context)
         return self.send(EmailMessage(subject=subject, html=html, text=text, **fields), wait=wait, config=config)
 
+    async def asend(self, message: Optional[EmailMessage] = None, *, config: ConfigOverride = None,
+                    **fields: Any) -> SendResult:
+        """`send()` for asyncio code (FastAPI...): it waits for the email without blocking the event loop."""
+        return await _background.run_in_thread(self.send, message, wait=True, config=config, **fields)
+
+    async def asend_template(self, template: str, context: Optional[Mapping[str, Any]] = None, *,
+                             config: ConfigOverride = None, **fields: Any) -> SendResult:
+        """`send_template()` for asyncio code: the template is rendered and sent in a worker thread."""
+        return await _background.run_in_thread(self.send_template, template, context, wait=True, config=config,
+                                               **fields)
+
     def _dispatch(self, account: EmailConfig, mime, recipient_list: List[str], wait: bool):
         def run() -> SendResult:
             attempts = _deliver(account, mime, recipient_list)

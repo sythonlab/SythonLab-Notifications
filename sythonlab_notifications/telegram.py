@@ -194,6 +194,18 @@ class TelegramClient:
         return self._send_file('sendPhoto', 'photo', photo, filename, caption, chat_id, config, parse_mode,
                                disable_notification, wait)
 
+    async def asend_message(self, text: str, **options: Any) -> Union[SentMessage, List[SentMessage]]:
+        """`send_message()` for asyncio code (FastAPI...): it waits for it without blocking the event loop."""
+        return await _background.run_in_thread(self.send_message, text, wait=True, **options)
+
+    async def asend_document(self, document: Union[str, bytes, IO[bytes]], **options: Any) -> SentMessage:
+        """`send_document()` for asyncio code."""
+        return await _background.run_in_thread(self.send_document, document, wait=True, **options)
+
+    async def asend_photo(self, photo: Union[str, bytes, IO[bytes]], **options: Any) -> SentMessage:
+        """`send_photo()` for asyncio code."""
+        return await _background.run_in_thread(self.send_photo, photo, wait=True, **options)
+
     def delete_message(self, message_id: int, *, chat_id: Optional[ChatId] = None, config: ConfigOverride = None,
                        wait: bool = True) -> Union[bool, 'Future[bool]']:
         """

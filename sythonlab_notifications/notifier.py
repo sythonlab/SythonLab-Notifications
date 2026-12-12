@@ -4,6 +4,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Union
 
+from . import _background
 from .config import EmailConfig, TelegramConfig
 from .errors import ConfigurationError, NotificationError
 from .mail import EmailClient, SendResult
@@ -128,6 +129,12 @@ class Notifier:
             return PendingNotification(started, errors)
         result = NotificationResult(errors=errors, **started)
         return result.raise_for_errors() if raise_on_error else result
+
+    async def asend(self, *, email: Optional[EmailSpec] = None, telegram: Optional[TelegramSpec] = None,
+                    raise_on_error: bool = True) -> NotificationResult:
+        """`send()` for asyncio code (FastAPI...): the channels go out in a worker thread, awaited without blocking."""
+        return await _background.run_in_thread(self.send, email=email, telegram=telegram, wait=True,
+                                               raise_on_error=raise_on_error)
 
     def _send_email(self, spec: EmailSpec, wait: bool):
         if isinstance(spec, EmailMessage):
