@@ -167,11 +167,50 @@ bot.delete_message(sent.message_id)   # True; False when there was nothing to de
 future = bot.send_message("Hi", wait=False)                            # in the background
 ```
 
-- A text longer than 4096 characters is split at line breaks; the pieces after the first are in `sent.continuations`
+- A text longer than 4096 characters is split at line breaks (or spaces). With `parse_mode="HTML"` every piece is valid HTML on its own: tags open at the cut are closed and reopened in the next piece, and a cut never falls inside a tag or an entity; the pieces after the first are in `sent.continuations`
   (`sent.message_ids` lists all of them).
 - A connection that could not be made, a `429` (waiting what Telegram asks) and a `5xx` are retried. A timeout
   *after* sending is not: the message may have arrived and would go out twice.
 - The bot token is never written to a log or an error message.
+
+## Notifier: email and Telegram in one call
+
+`Notifier.send()` sends by the channels you give and skips the ones you do not: `email=` and/or `telegram=`.
+
+```python
+from sythonlab_notifications import Notifier
+
+notifier = Notifier()      # the email account and the bot of the environment
+
+notifier.send(
+    email={"to": "ana@example.com", "subject": "Paid", "html": "<p>Paid</p>"},
+    telegram="<b>Paid</b> itinerary 1234",
+)
+notifier.send(telegram="Server is up")                       # only Telegram
+notifier.send(email={"to": "ana@example.com", "subject": "Hi", "text": "Hello"})   # only email
+```
+
+- `email` is an `EmailMessage` or a dict with the arguments of `EmailClient.send()`; with a `"template"` key (and
+  `"context"`) it is those of `send_template()`.
+- `telegram` is the text, or a dict with the arguments of `TelegramClient.send_message()` (`"text"`), or with a
+  `"document"` / `"photo"` key those of `send_document()` / `send_photo()`.
+- Each channel can use another account, sender, bot or chat for this notification only, with the same `config=` /
+  `chat_id=` / `sender=` arguments: `telegram={"text": "...", "chat_id": "-100999"}`.
+- A channel you do not give is never touched, so its environment variables are not needed.
+
+The channels are independent: if one fails, the other is sent anyway, and then `NotifierError` is raised
+(`error.errors` has the exception of each channel and `error.result` what did go out). To handle it yourself:
+
+```python
+result = notifier.send(email=..., telegram=..., raise_on_error=False)
+result.ok, result.sent        # True / ["email", "telegram"]
+result.email, result.telegram # the SendResult / SentMessage, or None when not asked for
+result.errors                 # {"telegram": TelegramError(...)} for the ones that failed
+```
+
+In the background (`wait=False`) it returns a `PendingNotification` at once; `pending.email` / `pending.telegram` are
+the Futures and `pending.result(timeout=30)` waits for both and returns the same `NotificationResult` (raising
+`NotifierError` if one failed, unless `raise_on_error=False`).
 
 ## Development
 

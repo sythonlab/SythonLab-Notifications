@@ -1,6 +1,7 @@
 """Sending Telegram messages and files with a bot: default bot and chat, or another ones for one message."""
 import html
 import logging
+import re
 import time
 from concurrent.futures import Future
 from dataclasses import dataclass, field
@@ -42,18 +43,83 @@ class SentMessage:
         return [self.message_id] + [item.message_id for item in self.continuations]
 
 
-def _split(text: str, limit: int = MAX_MESSAGE_LENGTH) -> List[str]:
-    """The text in pieces that fit a message, cut at a line break (or a space) when there is one."""
-    pieces: List[str] = []
-    while len(text) > limit:
-        cut = text.rfind('\n', 0, limit)
-        if cut <= 0:
-            cut = text.rfind(' ', 0, limit)
-        if cut <= 0:
-            cut = limit
-        pieces.append(text[:cut].rstrip('\n'))
+_TAG = re.compile(r'<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>')
+
+
+def _scan(text: str, stack: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """The tags still open (name, the tag as written) after `text`, starting from those open before it."""
+    stack = list(stack)
+    for match in _TAG.finditer(text):
+        name = match.group(2).lower()
+        if not match.group(1):
+            stack.append((name, match.group(0)))
+        else:
+            for index in range(len(stack) - 1, -1, -1):
+                if stack[index][0] == name:
+                    del stack[index:]
+                    break
+    return stack
+
+
+def _closing(stack: List[Tuple[str, str]]) -> str:
+    return ''.join(f'</{name}>' for name, _ in reversed(stack))
+
+
+def _cut_point(text: str, limit: int) -> int:
+    """Where to cut `text` so that the first part has at most `limit` characters: at a line break, else at a space."""
+    cut = text.rfind('\n', 0, limit)
+    if cut <= 0:
+        cut = text.rfind(' ', 0, limit)
+    return cut if cut > 0 else limit
+
+
+def _split(text: str, limit: int = MAX_MESSAGE_LENGTH, html: bool = False) -> List[str]:
+    """
+    The text in pieces that fit a message, cut at a line break (or a space) when there is one. With `html`, every
+    piece is valid HTML on its own: a tag open at the cut is closed at the end of the piece and opened again at the
+    start of the next one, and a cut never falls inside a tag or an entity.
+    """
+    if not html:
+        pieces: List[str] = []
+        while len(text) > limit:
+            cut = _cut_point(text, limit)
+            pieces.append(text[:cut].rstrip('\n'))
+            text = text[cut:].lstrip('\n')
+        pieces.append(text)
+        return [piece for piece in pieces if piece]
+
+    pieces = []
+    stack: List[Tuple[str, str]] = []
+    while text:
+        prefix = ''.join(raw for _, raw in stack)
+        closing = _closing(_scan(text, stack))
+        if len(prefix) + len(text) + len(closing) <= limit:
+            pieces.append(prefix + text + closing)
+            break
+        room = limit - len(prefix)
+        if room < 1:
+            raise TelegramError('The open tags alone are longer than a Telegram message')
+        cut = min(len(text), room)
+        while True:
+            cut = _cut_point(text, cut) if cut < len(text) else cut
+            # Not in the middle of a tag or of an entity (&amp;)
+            if text.rfind('<', 0, cut) > text.rfind('>', 0, cut):
+                cut = text.rfind('<', 0, cut)
+            amp = text.rfind('&', 0, cut)
+            if amp > text.rfind(';', 0, cut) and cut - amp <= 10:
+                cut = amp
+            new_stack = _scan(text[:cut], stack)
+            excess = len(prefix) + cut + len(_closing(new_stack)) - limit
+            if cut <= 0:
+                cut = room
+                new_stack = _scan(text[:cut], stack)
+                break
+            if excess <= 0:
+                break
+            cut -= excess
+        pieces.append(prefix + text[:cut].rstrip('\n') + _closing(new_stack))
         text = text[cut:].lstrip('\n')
-    pieces.append(text)
+        stack = new_stack
     return [piece for piece in pieces if piece]
 
 
@@ -88,7 +154,8 @@ class TelegramClient:
                      disable_notification: Optional[bool] = None, reply_to_message_id: Optional[int] = None,
                      wait: bool = True) -> Union[SentMessage, 'Future[SentMessage]']:
         """
-        Sends a text (a longer one than Telegram allows is split into several messages). Returns the SentMessage, or a
+        Sends a text (a longer one than Telegram allows is split into several messages; in HTML mode each one is valid
+        HTML on its own). Returns the SentMessage, or a
         Future of it when wait=False (a failure is then logged and kept in the Future).
         """
         bot = self._bot(config)
@@ -102,7 +169,8 @@ class TelegramClient:
         }
 
         def run() -> SentMessage:
-            sent = [self._send_text(bot, piece, options) for piece in _split(str(text))]
+            is_html = (options['parse_mode'] or '').upper() == 'HTML'
+            sent = [self._send_text(bot, piece, options) for piece in _split(str(text), html=is_html)]
             if not sent:
                 raise TelegramError('There is nothing to send: the text is empty')
             sent[0].continuations = sent[1:]

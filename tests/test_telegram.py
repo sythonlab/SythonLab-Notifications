@@ -150,3 +150,53 @@ def test_in_the_background(api):
 
 def test_escape_html():
     assert escape_html('a < b & "c"') == 'a &lt; b &amp; "c"'
+
+
+def _plain(text):
+    import re
+    return re.sub(r'<[^>]+>|\s+', '', text)
+
+
+def test_html_pieces_are_valid_on_their_own():
+    text = '<b>' + '\n'.join(['line ' + 'x' * 100] * 60) + '</b>'
+    pieces = _split(text, html=True)
+    assert len(pieces) == 2 and all(len(piece) <= MAX_MESSAGE_LENGTH for piece in pieces)
+    assert pieces[0].startswith('<b>') and pieces[0].endswith('</b>')
+    assert pieces[1].startswith('<b>') and pieces[1].endswith('</b>')
+    assert _plain(''.join(pieces)) == _plain(text)
+
+
+def test_nested_tags_are_closed_and_reopened_in_order():
+    text = '<b>start <i>' + ' '.join(['word'] * 1500) + '</i> end</b>'
+    pieces = _split(text, html=True)
+    assert len(pieces) >= 2
+    for index, piece in enumerate(pieces):
+        assert len(piece) <= MAX_MESSAGE_LENGTH
+        assert piece.count('<b>') == piece.count('</b>') and piece.count('<i>') == piece.count('</i>')
+    assert pieces[0].endswith('</i></b>') and pieces[1].startswith('<b><i>')
+    assert _plain(''.join(pieces)) == _plain(text)
+
+
+def test_a_cut_never_falls_inside_a_tag_or_an_entity():
+    link = '<a href="https://example.com/' + 'p' * 50 + '">link</a>'
+    text = ('x' * 4070 + link + ' ' + '&amp;' + 'y' * 100)
+    for piece in _split(text, html=True):
+        assert len(piece) <= MAX_MESSAGE_LENGTH
+        assert piece.count('<') == piece.count('>') and piece.count('<a ') == piece.count('</a>')
+        assert '&' not in piece.replace('&amp;', '')
+    # With no break at all and a tag crossing the limit
+    pieces = _split('z' * 4090 + '<b>bold</b>' + 'z' * 100, html=True)
+    assert all(piece.count('<b>') == piece.count('</b>') for piece in pieces)
+
+
+def test_short_and_balanced_html_is_left_alone():
+    assert _split('<b>hi</b> <i>there</i>', html=True) == ['<b>hi</b> <i>there</i>']
+
+
+def test_send_message_splits_html_only_in_html_mode(api):
+    text = '<b>' + '\n'.join(['line ' + 'x' * 100] * 60) + '</b>'
+    TelegramClient(BOT).send_message(text)
+    assert all(call['data']['text'].count('<b>') == call['data']['text'].count('</b>') for call in api.calls)
+    api.calls.clear()
+    TelegramClient(BOT).send_message('a' * 5000, parse_mode='MarkdownV2')
+    assert len(api.calls) == 2
