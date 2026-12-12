@@ -13,6 +13,7 @@ Emails (SMTP) and Telegram messages for Python, configured with environment vari
 pip install sythonlab-notifications
 pip install "sythonlab-notifications[templates]"   # HTML templates (Jinja2)
 pip install "sythonlab-notifications[dotenv]"      # load_env(): read a .env file
+pip install "sythonlab-notifications[django]"      # Django templates and settings.NOTIFICATIONS
 ```
 
 Python 3.9+. The only required dependency is `requests`.
@@ -113,29 +114,56 @@ client.send_template("welcome", {"name": "Ana"}, to="ana@example.com", attachmen
 
 The HTML is autoescaped, and a variable the context lacks is an error (not an empty space in the email).
 
-### Your own template engine (Django, Mako...)
+### Django
+
+```bash
+pip install "sythonlab-notifications[django]"
+```
+
+The emails are Django templates (`emails/<name>/subject.html` and `html_content.html` by default), rendered in the
+language of each email, and the notifier is built from `settings.NOTIFICATIONS`:
+
+```python
+# settings.py: every section is optional (what is left out is read from the environment, EMAIL_* / TELEGRAM_*)
+NOTIFICATIONS = {
+    "EMAIL": {"host": "smtp.example.com", "port": 587, "use_tls": True, "sender": "no-reply@example.com"},
+    "TELEGRAM": {"bot_token": "123:abc", "chat_id": "-1001234"},
+    "TEMPLATES": {
+        "folder": "emails",                    # <folder>/<name>/<file>
+        "subject": "subject.html",
+        "html": "html_content.html",
+        "text": None,                          # a file name to have its own text part; else it is made from the HTML
+        "context": "myproject.emails.extra_context",   # a function (context) -> context, for what every email needs
+    },
+}
+
+# anywhere
+from sythonlab_notifications.contrib.django import notifier
+
+notifier.send(email={"template": "welcome", "to": user.email, "context": {"user": user, "language": "es"}})
+notifier.send(telegram="<b>New user</b>")
+```
+
+`language` in the context is the language of the email (it is not given to the template); without it the active one
+is used. The email is rendered in the caller's thread, even with `wait=False`, so a template error is raised there.
+`DjangoRenderer` can also be used alone: `EmailClient(renderer=DjangoRenderer(folder="mails"))`.
+
+### Your own template engine (Mako, Jinja2 elsewhere...)
 
 `EmailClient(renderer=...)` takes any function `(name, context) -> (subject, html, text)` (the text may be left out, or
 `None`, and then it is made from the HTML) or any object with that `render` method. Then Jinja2 is not needed.
 
 ```python
-# Django: the templates of a project that keeps subject.html / html_content.html / textplain.html per email
-from django.template.loader import render_to_string
+def my_renderer(name, context):
+    return subject, html            # or (subject, html, text)
 
-def django_renderer(name, context):
-    return (
-        render_to_string(f"emails/{name}/subject.html", context),
-        render_to_string(f"emails/{name}/html_content.html", context),
-        render_to_string(f"emails/{name}/textplain.html", context),
-    )
-
-client = EmailClient(renderer=django_renderer)
-client.send_template("new_user", {"user": user, "url": url}, to=user.email, wait=False)
+client = EmailClient(renderer=my_renderer)
+client.send_template("new_user", {"name": "Ana"}, to="ana@example.com", wait=False)
 ```
 
 The template is rendered at the call, in the caller's thread, even with `wait=False`: what the engine reads from it
-(the active language with `translation.override(...)`, the request...) applies, and a template error is raised there.
-`template_dir` and `renderer` are exclusive.
+(the active language, the request...) applies, and a template error is raised there. `template_dir` and `renderer`
+are exclusive.
 
 ### Security notes
 
